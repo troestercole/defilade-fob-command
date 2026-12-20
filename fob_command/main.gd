@@ -3,7 +3,7 @@ extends Node
 # FOB Command: the F6 panel, and the clock that lets each FOB's commander think.
 
 const THINK_EVERY := 3.0
-const LATER := ["Search & Secure", "Search & Destroy", "Eliminate"]
+const LATER := ["Search & Destroy", "Eliminate"]
 const PRIORITY_NAMES := {1: "Low", 2: "Normal", 3: "High"}
 const DOOR_REACH := 30.0  # new squads are noticed this close to their barracks
 const TAG_NAME := "FobCommandTag"
@@ -12,6 +12,7 @@ var _api = null
 var _link = null
 var _commander_script: GDScript = null
 var _buyer = null
+var _diggers = null
 var _seen_squads := {}  # squad instance ids, to notice newly trained ones
 var _commanders := {}  # FOB instance id -> commander
 var _guarded_flags := {}  # flags a FOB has guarded, so a lost one is retaken
@@ -33,14 +34,34 @@ func _mod_init(api) -> void:
 	_commander_script = _api.load_script("commander.gd")
 	_buyer = _api.load_script("purchasing.gd").new()
 	_buyer.link = _link
+	_diggers = _api.load_script("diggers.gd").new()
+	_diggers.link = _link
 	_api.register_setting("supply_floor", {
 		"type": "int", "label": "FOBs never spend below (supply)", "default": 300, "min": 0, "max": 5000, "step": 50,
 	})
 	_api.register_setting("squads_wanted", {
 		"type": "int", "label": "Squads per FOB (plus one per flag)", "default": 4, "min": 1, "max": 12, "step": 1,
 	})
+	_api.register_setting("auto_barracks", {
+		"type": "int", "label": "New FOBs lay out a barracks at once (1 = yes, 0 = no)", "default": 1, "min": 0, "max": 1, "step": 1,
+	})
+	_api.register_setting("army_share", {
+		"type": "int", "label": "Most of the army cap one FOB may hold (%)", "default": 25, "min": 5, "max": 100, "step": 5,
+	})
+	_api.register_setting("army_share_all", {
+		"type": "int", "label": "Most of the army cap all FOBs together may hold (%)", "default": 60, "min": 5, "max": 100, "step": 5,
+	})
+	_api.register_setting("outposts_wanted", {
+		"type": "int", "label": "Outposts per FOB (0 = none, the game allows 2)", "default": 2, "min": 0, "max": 2, "step": 1,
+	})
 	_api.register_setting("radius", {
 		"type": "int", "label": "Defend radius (metres)", "default": 30, "min": 15, "max": 80, "step": 5,
+	})
+	_api.register_setting("smart_diggers", {
+		"type": "int", "label": "Smart Auto diggers: nearest free digger to each job (1 = on, 0 = off)", "default": 1, "min": 0, "max": 1, "step": 1,
+	})
+	_api.register_setting("secure_range", {
+		"type": "int", "label": "Search & Secure: hunt enemies within (metres)", "default": 150, "min": 50, "max": 400, "step": 10,
 	})
 	_api.register_setting("flag_range", {
 		"type": "int", "label": "Guard flags within (metres, 0 = off)", "default": 150, "min": 0, "max": 400, "step": 10,
@@ -72,10 +93,15 @@ func _process(delta: float) -> void:
 	_hand_over_new_squads(squads)
 	_buyer.supply_floor = float(_api.get_setting("supply_floor", 300))
 	_buyer.squads_wanted = int(_api.get_setting("squads_wanted", 4))
+	_buyer.outposts_wanted = int(_api.get_setting("outposts_wanted", 2))
+	_buyer.auto_barracks = int(_api.get_setting("auto_barracks", 1)) == 1
+	_buyer.fob_share = int(_api.get_setting("army_share", 25)) / 100.0
+	_buyer.fobs_share = int(_api.get_setting("army_share_all", 60)) / 100.0
 	var flags := _flags_by_fob()
 	for id in _commanders:
 		var c = _commanders[id]
 		c.radius = float(_api.get_setting("radius", 30))
+		c.secure_range = float(_api.get_setting("secure_range", 150))
 		for event in c.think(_clock, squads, _front_of(c), flags.get(id, {})):
 			_api.log_info(event)
 			if event.begins_with("You took"):
@@ -83,6 +109,13 @@ func _process(delta: float) -> void:
 		_buyer.fill(c, _clock, flags.get(id, {}).size())
 	for event in _buyer.buy(_commanders.values(), _clock):
 		_api.log_info(event)
+	if int(_api.get_setting("smart_diggers", 1)) == 1:
+		for event in _diggers.think(_clock):
+			_api.log_info(event)
+			_api.notify(event)
+	elif not _diggers.managed.is_empty():
+		_diggers.release()
+		_api.notify("Diggers handed back to the game's auto build")
 	for id in _commanders:
 		var why: String = _buyer.explain(_commanders[id], _clock)
 		if not why.is_empty():
@@ -98,6 +131,7 @@ func _reset() -> void:
 	for id in _commanders:
 		_remove_tag(_commanders[id].fob)
 	_commanders.clear()
+	_diggers.managed.clear()
 	_guarded_flags.clear()
 	_seen_squads.clear()
 	_next_number = 2
@@ -275,6 +309,16 @@ func _toggle_pause(id: int) -> void:
 	_refresh()
 
 
+func _toggle_outposts(id: int) -> void:
+	_commanders[id].build_outposts = not _commanders[id].build_outposts
+	_refresh()
+
+
+func _toggle_defences(id: int) -> void:
+	_commanders[id].build_defences = not _commanders[id].build_defences
+	_refresh()
+
+
 func _cancel_item(id: int, item: Dictionary) -> void:
 	var c = _commanders[id]
 	c.queue = c.queue.filter(func(i): return not is_same(i, item))
@@ -327,8 +371,10 @@ func _rebuild_rows() -> void:
 		var modes := HBoxContainer.new()
 		var manual := _button(modes, "Manual", _set_mode.bind(id, "manual"))
 		var defend := _button(modes, "Defend", _set_mode.bind(id, "defend"))
+		var secure := _button(modes, "Search & Secure", _set_mode.bind(id, "secure"))
 		manual.toggle_mode = true
 		defend.toggle_mode = true
+		secure.toggle_mode = true
 		for later in LATER:
 			_button(modes, later, Callable()).disabled = true
 		row.add_child(modes)
@@ -338,6 +384,10 @@ func _rebuild_rows() -> void:
 		var priority := _button(actions, "", _cycle_priority.bind(id))
 		var pause := _button(actions, "Pause buying", _toggle_pause.bind(id))
 		pause.toggle_mode = true
+		var outposts := _button(actions, "Build outposts", _toggle_outposts.bind(id))
+		outposts.toggle_mode = true
+		var defences := _button(actions, "Build defences", _toggle_defences.bind(id))
+		defences.toggle_mode = true
 		row.add_child(actions)
 		var queue_note := Label.new()
 		row.add_child(queue_note)
@@ -345,8 +395,8 @@ func _rebuild_rows() -> void:
 		row.add_child(queue_box)
 		_rows.add_child(row)
 		_row_parts[id] = {
-			"status": status, "manual": manual, "defend": defend, "priority": priority,
-			"pause": pause, "queue_note": queue_note, "queue_box": queue_box, "shown": [],
+			"status": status, "manual": manual, "defend": defend, "secure": secure, "priority": priority,
+			"pause": pause, "outposts": outposts, "defences": defences, "queue_note": queue_note, "queue_box": queue_box, "shown": [],
 		}
 	_panel.reset_size()
 	_refresh()
@@ -368,11 +418,25 @@ func _refresh() -> void:
 			continue
 		var c = _commanders[id]
 		var parts: Dictionary = _row_parts[id]
-		parts["status"].text = "%s:  %d squads, %d men, %d flags guarded" % [
-			c.title, c.posts.size(), c.men(), c.flags_guarded()
+		var outposts: Array = _link.outposts_of(c.fob) if is_instance_valid(c.fob) else []
+		var crew := 0
+		for post in outposts:
+			crew += _link.crew_size(post)
+		parts["status"].text = "%s:  %d squads, %d men, %d flags guarded, %d outposts with %d crew" % [
+			c.title, c.posts.size(), c.men(), c.flags_guarded(), outposts.size(), crew
 		]
+		var cap: float = _link.army_cap()
+		if cap > 0.0 and is_instance_valid(c.fob):
+			parts["status"].text += ", army %.0f of %.0f allowed" % [_buyer.army_held(c), cap * _buyer.fob_share]
+		parts["outposts"].set_pressed_no_signal(c.build_outposts)
+		parts["defences"].set_pressed_no_signal(c.build_defences)
+		if c.defence_step > 0 or c.defence_rings > 0:
+			parts["status"].text += ", defences %d of %d laid, %d rings" % [c.defence_step, _link.DEFENCES.size(), c.defence_rings]
 		parts["manual"].set_pressed_no_signal(c.mode == "manual")
 		parts["defend"].set_pressed_no_signal(c.mode == "defend")
+		parts["secure"].set_pressed_no_signal(c.mode == "secure")
+		if c.mode == "secure":
+			parts["status"].text += ", %d hunting" % c.hunting
 		parts["priority"].text = "Priority: " + PRIORITY_NAMES[c.priority]
 		parts["pause"].set_pressed_no_signal(c.paused)
 		parts["queue_note"].text = _queue_words(c)
@@ -401,7 +465,7 @@ func _show_queue(id: int, c, parts: Dictionary) -> void:
 		box.remove_child(child)
 		child.queue_free()
 	for item in c.queue:
-		var b := _button(box, "%s  x" % _link.tool_name(item["tool"]), _cancel_item.bind(id, item))
+		var b := _button(box, "%s  x" % _buyer.item_name(item), _cancel_item.bind(id, item))
 		b.tooltip_text = "Click to cancel"
 
 

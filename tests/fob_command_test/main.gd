@@ -45,7 +45,66 @@ class FakeRules extends RefCounted:
 		bad -= 1
 		return "ON THE SUPPLY ROAD" if bad >= 0 else ""
 
+class FakeGarrison extends RefCounted:
+	var crew := [0, 0, 0, 0]
+	var command = null
+	var up := true
+	func price(role: int) -> float: return [68.0, 68.0, 250.0, 204.0][role]
+	func count(role: int) -> int: return crew[role]
+	func can_buy(_role: int) -> String: return "" if up else "THE OUTPOST IS NOT UP"
+	func buy(role: int) -> bool:
+		crew[role] += 1
+		command.money -= price(role)
+		return true
+
+class FakeRunners extends RefCounted:
+	var men := 0
+	var garrison := FakeGarrison.new()
+	func garrison_of(): return garrison
+	func count() -> int: return men
+	func can_buy() -> String: return ""
+	func buy() -> bool:
+		men += 1
+		return true
+
+class FakeLink extends RefCounted:
+	var home = null
+	func base(): return home
+
+class FakeWorks extends RefCounted:
+	var link = FakeLink.new()
+	var runners = FakeRunners.new()
+
+class FakePost extends Node3D:
+	var team := 0
+	var outpost = FakeWorks.new()
+
+class FakePostRules extends RefCounted:
+	var refuse := 0
+	func why_not(_g, _at: Vector3, _team: int, _f) -> String:
+		refuse -= 1
+		return "NO WAY FOR ITS TRENCH" if refuse >= 0 else ""
+
+class FakeCapRules extends RefCounted:
+	func weight_of_tool(t: int) -> float: return [0.0, 3.0, 4.0, 3.0, 0.0][t]
+	func tool_of(_role: int) -> int: return 1
+
 class FakeSupply extends Node:
+	var posts := []
+	var cap := 0.0
+	var used := 0.0
+	func force_cap(_t: int) -> float: return cap
+	func force_used(_t: int) -> float: return used
+	var faced := []
+	func outpost_error(_at: Vector3, _t: int) -> String: return ""
+	func build_outpost(at: Vector3, _t: int, front: Vector2, base, _found) -> void:
+		var p := FakePost.new()
+		p.outpost.link.home = base
+		p.outpost.runners.garrison.command = command
+		add_child(p)
+		p.position = at
+		posts.append(p)
+		faced.append(front)
 	var fobs := []
 	var facilities := []
 	var people := 100.0
@@ -73,12 +132,14 @@ class FakeSupply extends Node:
 		return s
 
 class FakeCommand extends Node:
-	const Tool := {"BARRACKS": 0, "SQ_MG": 1, "SQ_RIFLES": 2, "SQ_AT": 3}
-	const TOOL_NAME := ["BARRACKS", "MG TEAM", "RIFLE SQUAD", "AT TEAM"]
-	const TOOL_FACILITY := [0, -1, -1, -1]
-	const _TOOL_TRAINER := [-1, 0, 0, 0]
-	const TOOL_UNIT := [-1, 221, 220, 222]
-	var prices := [170, 70, 100, 50]
+	func set_digger_auto(v, on: int) -> void: v.auto = on == 1
+	const Tool := {"BARRACKS": 0, "SQ_MG": 1, "SQ_RIFLES": 2, "SQ_AT": 3, "OUTPOST": 4, "TRENCH": 5, "HMG": 6, "WIRE": 7, "TANKTRAP": 8, "MINE": 9}
+	const TOOL_NAME := ["BARRACKS", "MG TEAM", "RIFLE SQUAD", "AT TEAM", "OUTPOST", "TRENCH", "HMG", "WIRE", "TANK TRAPS", "MINE"]
+	const TOOL_FACILITY := [0, -1, -1, -1, -1, -1, -1, -1, -1, -1]
+	const _TOOL_TRAINER := [-1, 0, 0, 0, -1, -1, -1, -1, -1, -1]
+	const TOOL_UNIT := [-1, 221, 220, 222, -1, -1, -1, -1, -1, -1]
+	const TOOL_JOB := {6: "hmg", 7: "wire", 8: "traps", 9: "mine"}
+	var prices := [170, 70, 100, 50, 100, 0, 34, 2, 7, 4]
 	var money := 1000.0
 	func budget() -> float: return money
 	func charge(n: int) -> void: money -= n
@@ -93,6 +154,60 @@ class FakeGame extends Node:
 	var supply = null
 	var command = null
 	var rts_commander = null
+	var trench = null
+	var nests := []
+	func build_mg_nest(at: Vector3, _t: int, facing: Vector3, _out: Vector3) -> void: nests.append([at, facing])
+	func nest_at(p: Vector3, _t: int, r: float):
+		for n in nests:
+			if n[0].distance_to(p) < r:
+				return n
+		return null
+
+class FakeTrench extends RefCounted:
+	var strokes := []
+	var lines := []
+	var jobs := {}
+	var open = null  # where unfinished work waits, or null
+	func plan_stroke(line: PackedVector2Array, _k: int, _f: Vector2, _t: int, _m) -> int:
+		strokes.append(line)
+		open = Vector3(line[0].x, 0, line[0].y)
+		return strokes.size()
+	func next_work(_t: int, _at: Vector3, _r: float) -> Vector3: return open if open != null else Vector3(INF, INF, INF)
+	func cell_of(p: Vector3) -> Vector2i: return Vector2i(floori(p.x / 3.6), floori(p.z / 3.6))
+	func can_place_job(c: Vector2i, _k: String) -> bool: return not jobs.has(c)
+	func plan_job(c: Vector2i, k: String, _t: int) -> bool:
+		jobs[c] = k
+		return true
+	func plan_line(line: PackedVector2Array, job: String, _t: int, _m) -> int:
+		lines.append(job)
+		open = Vector3(line[0].x, 0, line[0].y)
+		return lines.size()
+
+class FakeLines extends RefCounted:
+	func lay_stroke(raw: PackedVector2Array, _trench, _job: String, _t: int, _f: Vector2, _len: float) -> Dictionary:
+		return {"line": raw}  # only fits it to the ground; plan_line places it
+
+class FakeDiggerWork extends RefCounted:
+	var state := 0
+	var orders := []
+	func order_work(c: Vector2i) -> void:
+		orders.append(c)
+		state = 1
+
+class FakeDigger extends Node3D:
+	var team := 0
+	var dead := false
+	var auto := false
+	var digger = FakeDiggerWork.new()
+	var moved := false
+	var move_to := Vector3.ZERO
+	func is_digger() -> bool: return true
+	func has_orders() -> bool: return moved
+	func order_point() -> Vector3: return move_to
+
+class FakeDiggerRules extends RefCounted:
+	func auto_of(v) -> bool: return v.auto
+	func set_auto(v, on: bool) -> void: v.auto = on
 
 class FakeApi extends RefCounted:
 	var game = null
@@ -101,6 +216,8 @@ class FakeApi extends RefCounted:
 	var overlay = null
 	func get_game(): return game
 	func get_squads() -> Array: return game.command.squads
+	var vehicles := []
+	func get_vehicles() -> Array: return vehicles
 	func get_player_team() -> int: return 0
 	func is_in_match() -> bool: return true
 	func is_online_mp() -> bool: return false
@@ -217,6 +334,15 @@ func _run() -> void:
 	check(d.posts.size() == 1 and d.flags_guarded() == 0, "last squad leaves the flag for the FOB")
 
 	_purchase_tests(dir)
+	_outpost_tests(dir)
+	_new_fob_tests(dir)
+	_aim_tests(dir)
+	_army_tests(dir)
+	_secure_tests(dir)
+	_defence_tests(dir)
+	_shed_owner_tests(dir)
+	_barracks_first_tests(dir)
+	_digger_tests(dir)
 	_contract_tests()
 
 	# The whole mod, panel included, against a stand-in game.
@@ -270,6 +396,8 @@ func _run() -> void:
 	mod._sync_fobs()
 	var c2 = mod._commanders[id]
 	c2.set_mode("defend")
+	c2.build_outposts = false
+	c2.build_defences = false
 	var shed := FakeShed.new()
 	shed.host = fob
 	shed.built = true
@@ -329,12 +457,13 @@ func _purchase_tests(dir: String) -> void:
 		c.title = title
 		c.priority = priority
 		c.set_mode("defend")
+		c.build_outposts = false  # these tests are about squads; outposts and defences have their own
+		c.build_defences = false
 		return c
 	_api.get_se().add_child(game.supply)
 	var a = make.call("A", 2)
 	buyer.fill(a, 0.0, 0)
-	check(a.queue.is_empty(), "no squad, no building")
-	check(buyer.explain(a, 0.0).contains("needs a squad"), "explains a FOB without squads")
+	check(a.queue.size() == 1 and a.queue[0]["tool"] == "BARRACKS", "a defending FOB queues its barracks at once, squad or not")
 	var digger := FakeSquad.new()
 	a.add_squad(digger)
 	buyer.fill(a, 0.0, 0)
@@ -384,7 +513,8 @@ func _purchase_tests(dir: String) -> void:
 	game.command.money = 400.0
 	var rich = make.call("R", 2)
 	var poor = make.call("P", 2)
-	rich.queue = [buyer._item("BARRACKS")]
+	game.command.prices[2] = 170  # a rifle squad as dear as a barracks; a barracks itself never gives up its turn
+	rich.queue = [buyer._item("SQ_RIFLES")]
 	poor.queue = [buyer._item("SQ_AT")]
 	var ps := FakeShed.new()
 	ps.host = poor.fob
@@ -398,6 +528,7 @@ func _purchase_tests(dir: String) -> void:
 	buyer.buy([rich, poor], 160.0)
 	buyer.buy([rich, poor], 163.0)
 	check(poor.queue.is_empty(), "turn passes after a minute")
+	game.command.prices[2] = 100
 
 	# High priority gets three turns to low's one; blocked items are dropped.
 	game.command.money = 100000.0
@@ -425,12 +556,476 @@ func _purchase_tests(dir: String) -> void:
 	check(h.queue.size() < 2 and l.queue.size() == 4, "blocked item dropped, paused FOB untouched")
 
 
+func _outpost_tests(dir: String) -> void:
+	var game := FakeGame.new()
+	game.supply = FakeSupply.new()
+	game.command = FakeCommand.new()
+	game.supply.command = game.command
+	_api.get_se().add_child(game.supply)
+	var fake := FakeApi.new()
+	fake.game = game
+	fake.real = _api
+	var link = _api.load_script(dir.path_join("game_link.gd")).new()
+	link.setup(fake)
+	link.post_rules = FakePostRules.new()
+	var buyer = _api.load_script(dir.path_join("purchasing.gd")).new()
+	buyer.link = link
+	buyer.squads_wanted = 2
+	var fob := FakeFob.new()
+	_api.get_se().add_child(fob)
+	var shed := FakeShed.new()
+	shed.host = fob
+	shed.built = true
+	game.supply.add_child(shed)
+	game.supply.facilities = [shed]
+	var c = _api.load_script(dir.path_join("commander.gd")).new()
+	c.link = link
+	c.fob = fob
+	c.title = "O"
+	c.build_defences = false
+	c.set_mode("defend")
+	var s1 := FakeSquad.new()
+	var s2 := FakeSquad.new()
+	game.command.squads = [s1, s2]
+	game.command.money = 5000.0
+	c.add_squad(s1)
+	c.think(0.0, [s1], Vector3.FORWARD)
+	buyer.fill(c, 0.0, 0)
+	check(c.queue[0]["tool"] == "OUTPOST", "the first outpost comes with the first squad, ahead of more squads")
+	c.queue.clear()
+	c.add_squad(s2)
+	c.think(3.0, [s1, s2], Vector3.FORWARD)
+	buyer.fill(c, 3.0, 0)
+	check(c.queue.size() == 1 and c.queue[0]["tool"] == "OUTPOST", "outpost queued after two squads")
+	link.post_rules.refuse = 2
+	buyer.buy([c], 3.0)
+	var post = game.supply.posts[0]
+	check(game.supply.posts.size() == 1 and game.command.money == 4900.0, "outpost built past two refused sites, paid once")
+	check(post.position.z < -40.0 and absf(post.position.x) < 1.0 and game.supply.faced[0].distance_to(Vector2(0, -1)) < 0.01, "outpost stands in front and faces the danger")
+
+	var garrison = post.outpost.runners.garrison
+	garrison.up = false
+	buyer.fill(c, 6.0, 0)
+	buyer.buy([c], 6.0)
+	check(post.outpost.runners.men == 1 and game.command.money == 4900.0, "first hire is a runner, at no supply")
+	garrison.up = true
+	var hired := []
+	for i in 6:
+		var now := 9.0 + i * 3.0
+		buyer.outposts_wanted = 1
+		buyer.fill(c, now, 0)
+		if not c.queue.is_empty():
+			hired.append(c.queue[0]["role"])
+		buyer.buy([c], now)
+	check(hired == ["GUNNER", "GUNNER", "OBSERVER", "RUNNER", "MORTAR", "PILOT"], "crew hired in order")
+	check(game.command.money == 4900.0 - 68.0 * 3 - 250.0 - 204.0, "each hire paid once")
+	buyer.fill(c, 40.0, 0)
+	check(c.queue.is_empty() and link.crew_size(post) == 7, "full outpost hires nobody")
+	garrison.crew[0] = 1
+	buyer.fill(c, 43.0, 0)
+	check(c.queue[0]["role"] == "GUNNER" and buyer.item_name(c.queue[0]) == "GUNNER", "lost gunner is replaced")
+	game.command.money = 360.0
+	buyer.buy([c], 43.0)
+	check(garrison.crew[0] == 1 and c.queue[0]["note"] == "saving up", "hiring respects the floor")
+	garrison.crew[3] = 0
+	garrison.crew[0] = 2
+	c.queue.clear()
+	buyer.fill(c, 46.0, 0)
+	check(c.queue.is_empty(), "no drone pilot when supply is short")
+
+	game.command.money = 5000.0
+	garrison.crew[3] = 1
+	buyer.outposts_wanted = 2
+	var flag := FakeFlag.new()
+	flag.team = 1
+	_api.get_se().add_child(flag)
+	flag.position = Vector3(80, 0, 0)
+	fake.flag_nodes = [flag]
+	link.find_flags()
+	buyer.fill(c, 50.0, 0)
+	for i in 4:
+		buyer.buy([c], 50.0 + i * 3.0)
+	check(game.supply.posts.size() == 2 and game.supply.posts[1].position.distance_to(Vector3(65, 0, 0)) < 1.0, "second outpost goes just short of the flag")
+	for p in game.supply.posts:
+		p.outpost.runners.men = 2
+		p.outpost.runners.garrison.crew = [2, 1, 1, 1]
+	buyer.fill(c, 70.0, 0)
+	check(c.queue.is_empty(), "stops at two outposts")
+	game.supply.posts.clear()
+	s1.known = {1: {"enemy": null, "pos": Vector3(0, 0, -90), "time": 95.0}}
+	fake.flag_nodes = []
+	link.find_flags()
+	buyer.fill(c, 80.0, 0)
+	buyer.squads_wanted = 3
+	buyer.fill(c, 80.0, 0)
+	buyer.buy([c], 80.0)
+	check(game.supply.posts.is_empty() and c.queue[0]["tool"] != "OUTPOST" and c.queue[1]["tool"] == "OUTPOST", "no outpost beside the enemy, and squads need not wait")
+	c.build_outposts = false
+	buyer.fill(c, 83.0, 0)
+	check(not c.queue.any(func(i): return i["tool"] == "OUTPOST"), "switching outposts off clears them from the queue")
+
+
+# A defending FOB at the origin with a built barracks and two squads of three men.
+func _world(dir: String) -> Dictionary:
+	var game := FakeGame.new()
+	game.supply = FakeSupply.new()
+	game.command = FakeCommand.new()
+	game.supply.command = game.command
+	game.command.money = 5000.0
+	_api.get_se().add_child(game.supply)
+	var fake := FakeApi.new()
+	fake.game = game
+	fake.real = _api
+	var link = _api.load_script(dir.path_join("game_link.gd")).new()
+	link.setup(fake)
+	link.post_rules = FakePostRules.new()
+	link.cap_rules = FakeCapRules.new()
+	link.crew_rules = FakeCapRules.new()
+	var buyer = _api.load_script(dir.path_join("purchasing.gd")).new()
+	buyer.link = link
+	var fob := FakeFob.new()
+	_api.get_se().add_child(fob)
+	var shed := FakeShed.new()
+	shed.host = fob
+	shed.built = true
+	game.supply.add_child(shed)
+	game.supply.facilities = [shed]
+	var c = _api.load_script(dir.path_join("commander.gd")).new()
+	c.link = link
+	c.fob = fob
+	c.title = "W"
+	c.set_mode("defend")
+	var s1 := FakeSquad.new()
+	var s2 := FakeSquad.new()
+	game.command.squads = [s1, s2]
+	c.add_squad(s1)
+	c.add_squad(s2)
+	c.think(0.0, [s1, s2], Vector3.FORWARD)
+	c.build_defences = false
+	return {"game": game, "fake": fake, "link": link, "buyer": buyer, "c": c, "fob": fob, "s1": s1, "s2": s2}
+
+
+func _enemy_base(game, at: Vector3, main: bool) -> void:
+	var f := FakeFob.new()
+	f.team = 1
+	f.og = main
+	_api.get_se().add_child(f)
+	f.position = at
+	game.supply.fobs.append(f)
+
+
+func _build_one_outpost(w: Dictionary, now: float) -> void:
+	w["c"].queue.clear()
+	w["buyer"].fill(w["c"], now, 0)
+	w["buyer"].buy([w["c"]], now)
+
+
+# Outposts go toward the nearest flag or enemy base, not just toward the last danger seen.
+func _aim_tests(dir: String) -> void:
+	var w := _world(dir)
+	var game = w["game"]
+	_enemy_base(game, Vector3(300, 0, 0), true)
+	_enemy_base(game, Vector3(0, 0, 250), false)
+	_build_one_outpost(w, 3.0)
+	check(game.supply.posts.size() == 1 and game.supply.posts[0].position.distance_to(Vector3(105, 0, 0)) < 1.0, "first outpost faces the nearest enemy base we know of")
+	game.supply.posts[0].outpost.runners.men = 2
+	game.supply.posts[0].outpost.runners.garrison.crew = [2, 1, 1, 1]  # staffed, so the next buy is an outpost
+	w["s1"].here = Vector3(0, 0, 150)
+	_build_one_outpost(w, 6.0)
+	check(game.supply.posts.size() == 2 and game.supply.posts[1].position.distance_to(Vector3(0, 0, 105)) < 1.0, "an enemy forward base counts once our men are near it")
+	game.supply.posts.clear()
+	var theirs := FakeFlag.new()
+	theirs.team = 1
+	var ours := FakeFlag.new()
+	for f in [theirs, ours]:
+		_api.get_se().add_child(f)
+	theirs.position = Vector3(-90, 0, 0)
+	ours.position = Vector3(0, 0, -60)
+	w["fake"].flag_nodes = [theirs, ours]
+	w["link"].find_flags()
+	_build_one_outpost(w, 9.0)
+	check(game.supply.posts.size() == 1 and game.supply.posts[0].position.distance_to(Vector3(-75, 0, 0)) < 1.0, "a nearer flag comes first, and one we hold counts as farther")
+	var crew := FakeSquad.new()
+	crew.set_meta("op_unit", true)
+	game.command.squads.append(crew)
+	check(not w["link"].my_squads().has(crew), "outpost crews are not taken as squads")
+
+
+# A FOB keeps to its share of the army cap, counting squads in training and outpost crews.
+func _army_tests(dir: String) -> void:
+	var w := _world(dir)
+	var game = w["game"]
+	var c = w["c"]
+	var buyer = w["buyer"]
+	var link = w["link"]
+	c.build_outposts = false
+	game.supply.cap = 40.0
+	buyer.fill(c, 0.0, 0)
+	check(c.queue.size() == 1 and c.queue[0]["tool"] == "SQ_MG", "queues only what fits its quarter of the army cap")
+	buyer.buy([c], 0.0)
+	check(c.orders.size() == 1 and buyer.army_held(c) == 10.0, "a squad in training counts against the share")
+	buyer.fill(c, 3.0, 0)
+	check(c.queue.is_empty() and buyer.reason(c, 3.0).begins_with("holds its share of the army cap"), "a full share stops buying and says so")
+	game.supply.cap = 0.0
+	buyer.fill(c, 6.0, 0)
+	check(c.queue.size() == 1, "no army cap, no limit")
+	c.queue.clear()
+	game.supply.cap = 40.0
+	buyer.fob_share = 1.0
+	buyer.fobs_share = 0.25
+	buyer.buy([c], 9.0)
+	buyer.fill(c, 9.0, 0)
+	check(c.queue.is_empty(), "all FOBs together keep to their share")
+	game.supply.build_outpost(Vector3(0, 0, -80), 0, Vector2.ZERO, w["fob"], null)
+	var post = game.supply.posts[0]
+	post.outpost.runners.men = 1
+	post.outpost.runners.garrison.crew = [2, 0, 0, 0]
+	check(link.army_of(w["fob"], 0) == 7.0, "outpost crews count against their FOB")
+
+
+# Secure: one squad holds the FOB, the rest hunt enemies seen near it, or patrol.
+func _secure_tests(dir: String) -> void:
+	var w := _world(dir)
+	var c = w["c"]
+	var s1 = w["s1"]
+	var s2 = w["s2"]
+	var all := [s1, s2]
+	c.set_mode("secure")
+	c.think(3.0, all, Vector3.FORWARD, {5: Vector3(50, 0, 50)})
+	check(s1.cmd_at.distance_to(Vector3(0, 0, -30)) < 0.1, "Secure keeps one squad at the FOB")
+	check(s2.cmd_at.distance_to(Vector3(0, 0, -90)) < 0.1, "a spare squad patrols round the FOB")
+	check(c.flags_guarded() == 0, "Secure does not guard flags")
+	s2.here = Vector3(0, 0, -90)
+	c.think(40.0, all, Vector3.FORWARD)
+	check(s2.cmd_at.distance_to(Vector3(0, 0, -90)) > 50.0 and absf(s2.cmd_at.length() - 90.0) < 0.1, "the patrol moves on to its next stop")
+	s1.known = {1: {"enemy": null, "pos": Vector3(100, 0, 0), "time": 95.0}}
+	c.think(80.0, all, Vector3.FORWARD)
+	check(s2.cmd_at == Vector3(100, 0, 0) and c.hunting == 1, "a spotted enemy in range is hunted")
+	check(absf(s1.cmd_at.length() - 30.0) < 0.1, "the FOB keeps its guard while others hunt")
+	s1.known[1]["pos"] = Vector3(120, 0, 0)
+	c.think(85.0, all, Vector3.FORWARD)
+	check(s2.cmd_at == Vector3(100, 0, 0), "a hunt is not redirected every few seconds")
+	c.think(91.0, all, Vector3.FORWARD)
+	check(s2.cmd_at == Vector3(120, 0, 0), "the hunters follow a moving enemy")
+	s1.known[1]["pos"] = Vector3(300, 0, 0)
+	c.think(95.0, all, Vector3.FORWARD)
+	check(c.hunting == 0 and absf(s2.cmd_at.length() - 90.0) < 0.1, "enemies out of range are left alone, and the patrol resumes")
+	c.set_mode("defend")
+	s1.known[1]["pos"] = Vector3(100, 0, 0)
+	c.think(100.0, all, Vector3.FORWARD)
+	check(absf(s2.cmd_at.length() - 30.0) < 0.1, "Defend does not hunt")
+
+
+# The defence ring: a trench, two nests, wire with a gap, tank traps and mines, one at a time.
+func _defence_tests(dir: String) -> void:
+	var w := _world(dir)
+	var game = w["game"]
+	var c = w["c"]
+	var buyer = w["buyer"]
+	var trench := FakeTrench.new()
+	game.trench = trench
+	w["link"].line_rules = FakeLines.new()
+	c.build_outposts = false
+	c.build_defences = true
+	buyer.squads_wanted = 2  # the two it has
+	buyer.fill(c, 3.0, 0)
+	check(c.queue.size() == 1 and buyer.item_name(c.queue[0]) == "FIRE TRENCH", "the ring starts with a fire trench")
+	buyer.buy([c], 3.0)
+	var line: PackedVector2Array = trench.strokes[0] if not trench.strokes.is_empty() else PackedVector2Array()
+	check(line.size() == 17 and line[8].distance_to(Vector2(0, -35)) < 0.1, "the trench arcs 35 m out, facing the danger")
+	c.queue.clear()
+	buyer.fill(c, 6.0, 0)
+	check(c.queue.is_empty(), "nothing more is planned until it is dug")
+	c.think(9.0, [w["s1"], w["s2"]], Vector3.FORWARD)
+	check(w["s1"].worked_at == trench.open or w["s2"].worked_at == trench.open, "a squad is sent to dig it")
+	for i in 7:
+		trench.open = null
+		c.queue.clear()
+		buyer.fill(c, 12.0 + i * 3.0, 0)
+		buyer.buy([c], 12.0 + i * 3.0)
+	var nests: Array = game.nests
+	check(nests.size() == 2 and nests[0][0].x * nests[1][0].x < 0.0 and absf(Vector2(nests[0][0].x, nests[0][0].z).length() - 32.0) < 0.1, "two MG nests, one each side, just behind the trench")
+	check(game.command.money == 5000.0 - 68.0, "each nest is paid once")
+	check(trench.lines == ["wire", "wire", "traps"], "wire on both sides of a gap, then tank traps")
+	check(trench.jobs.size() == 6 and trench.jobs.values().all(func(k): return k == "mine"), "six mines in front")
+	check(c.defence_rings == 1, "the ring is finished")
+	trench.open = null
+	c.queue.clear()
+	buyer.fill(c, 40.0, 0)
+	check(c.queue.is_empty(), "no second ring while the danger stays put")
+	c._bearing = Vector3.RIGHT
+	buyer.fill(c, 43.0, 0)
+	check(c.queue.size() == 1 and c.queue[0]["tool"] == "DEFENCE" and c.queue[0]["step"] == 0, "a new ring once the danger comes from elsewhere")
+
+
+# A barracks belongs to the nearest of our bases, so two FOBs never buy through one.
+func _shed_owner_tests(dir: String) -> void:
+	var w := _world(dir)
+	var game = w["game"]
+	var link = w["link"]
+	var far := FakeFob.new()
+	_api.get_se().add_child(far)
+	far.position = Vector3(500, 0, 0)
+	game.supply.fobs = [w["fob"], far]
+	var shed = game.supply.facilities[0]
+	shed.host = far
+	check(is_same(link.shed_of(w["fob"], "BARRACKS"), shed) and link.shed_of(far, "BARRACKS") == null, "the barracks goes to the base it stands at, not the one named as host")
+
+
+# A defending FOB without a barracks buys it before anything else any FOB wants.
+func _barracks_first_tests(dir: String) -> void:
+	var w := _world(dir)
+	var game = w["game"]
+	var buyer = w["buyer"]
+	var c = w["c"]
+	w["link"].shed_rules = FakeRules.new()
+	c.build_outposts = false
+	var far := FakeFob.new()
+	_api.get_se().add_child(far)
+	far.position = Vector3(500, 0, 0)
+	game.supply.fobs = [w["fob"], far]
+	var n = _api.load_script(dir.path_join("commander.gd")).new()
+	n.link = w["link"]
+	n.fob = far
+	n.title = "New"
+	n.priority = 1
+	n.build_defences = false
+	n.set_mode("defend")
+	buyer.supply_floor = 0.0
+	game.command.money = 100.0
+	buyer.fill(c, 0.0, 0)
+	buyer.fill(n, 0.0, 0)
+	check(n.queue.size() == 1 and n.queue[0]["tool"] == "BARRACKS", "set to Defend, a FOB queues its barracks with no squads")
+	for t in [0.0, 3.0, 70.0, 140.0]:
+		buyer.buy([c, n], t)
+	check(game.command.money == 100.0 and c.orders.is_empty(), "nobody else buys while it saves for its barracks, however long")
+	check(buyer.reason(c, 140.0).begins_with("waiting while New saves up"), "the others say who they wait for")
+	game.command.money = 200.0
+	buyer.buy([c, n], 143.0)
+	check(n.queue.is_empty() and game.supply.facilities.size() == 2 and game.command.money == 30.0, "the barracks is bought as soon as it can be")
+	game.command.money = 500.0
+	buyer.buy([c, n], 146.0)
+	check(c.orders.size() == 1, "then the others buy again")
+
+
+# Smart Auto: each job gets the nearest free digger, and only one.
+func _digger_tests(dir: String) -> void:
+	var w := _world(dir)
+	var game = w["game"]
+	var link = w["link"]
+	var trench := FakeTrench.new()
+	game.trench = trench
+	link.digger_rules = FakeDiggerRules.new()
+	var site := FakeShed.new()
+	game.supply.add_child(site)
+	site.position = Vector3(40, 0, 0)
+	game.supply.facilities.append(site)
+	trench.open = Vector3(0, 0, -80)
+	var d1 := FakeDigger.new()
+	var d2 := FakeDigger.new()
+	var d3 := FakeDigger.new()
+	for d in [d1, d2, d3]:
+		_api.get_se().add_child(d)
+	d1.position = Vector3(50, 0, 0)
+	d2.position = Vector3(0, 0, -60)
+	d3.position = Vector3(100, 0, 100)
+	d1.auto = true
+	d2.auto = true
+	w["fake"].vehicles = [d1, d2, d3]
+	var smart = _api.load_script(dir.path_join("diggers.gd")).new()
+	smart.link = link
+	var said: Array = smart.think(0.0)
+	check(smart.managed.size() == 2 and not d1.auto and not d2.auto and said.size() == 2, "diggers switched to auto join Smart Auto")
+	check(d3.digger.orders.is_empty(), "a digger not on auto is left alone")
+	check(d1.digger.orders == [trench.cell_of(Vector3(40, 0, 0))] and d2.digger.orders == [trench.cell_of(Vector3(0, 0, -80))], "each job gets its nearest digger")
+	smart.think(3.0)
+	check(d1.digger.orders.size() == 1 and d2.digger.orders.size() == 1, "a digger at work is not re-ordered")
+	site.built = true
+	trench.open = null
+	smart.think(6.0)
+	trench.open = Vector3(60, 0, 0)
+	smart.think(9.0)
+	check(d1.digger.orders.size() == 2 and d2.digger.orders.size() == 1 and smart.working() == 1, "one new job sends one digger, not all of them")
+	d1.digger.state = 0
+	smart.think(30.0)
+	check(d1.digger.orders.size() == 3, "an idle digger is reminded of its job")
+	d1.moved = true
+	d1.move_to = Vector3(300, 0, 0)
+	smart.think(33.0)
+	check(smart.managed.size() == 1 and not smart.managed.has(d1.get_instance_id()), "a move order of yours takes a digger off Smart Auto")
+	smart.release()
+	check(d2.auto and smart.managed.is_empty(), "switching Smart Auto off hands diggers back to the game's auto")
+
+
+# A FOB built in the match lays out its barracks at once, in Manual mode, with no squads.
+func _new_fob_tests(dir: String) -> void:
+	var game := FakeGame.new()
+	game.supply = FakeSupply.new()
+	game.command = FakeCommand.new()
+	game.supply.command = game.command
+	_api.get_se().add_child(game.supply)
+	var fake := FakeApi.new()
+	fake.game = game
+	fake.real = _api
+	var link = _api.load_script(dir.path_join("game_link.gd")).new()
+	link.setup(fake)
+	link.shed_rules = FakeRules.new()
+	var buyer = _api.load_script(dir.path_join("purchasing.gd")).new()
+	buyer.link = link
+	var fob := FakeFob.new()
+	fob.og = false
+	_api.get_se().add_child(fob)
+	game.supply.fobs = [fob]
+	var c = _api.load_script(dir.path_join("commander.gd")).new()
+	c.link = link
+	c.fob = fob
+	c.title = "N"
+	buyer.auto_barracks = false
+	buyer.fill(c, 0.0, 0)
+	check(c.queue.is_empty(), "setting off: a new FOB waits")
+	buyer.auto_barracks = true
+	fob.contested = true
+	buyer.fill(c, 0.0, 0)
+	check(c.queue.is_empty(), "no barracks while the FOB is contested")
+	fob.contested = false
+	buyer.fill(c, 3.0, 0)
+	check(c.mode == "manual" and c.queue.size() == 1 and c.queue[0]["tool"] == "BARRACKS", "new FOB queues a barracks in Manual mode, without squads")
+	check(buyer.reason(c, 3.0) == "", "panel does not call it idle")
+	buyer.buy([c], 3.0)
+	check(game.supply.facilities.size() == 1 and game.command.money == 830.0, "Manual FOB buys its barracks")
+	var shed = game.supply.facilities[0]
+	var sq := FakeSquad.new()
+	c.add_squad(sq)
+	c.think(6.0, [sq], Vector3.FORWARD)
+	check(sq.worked_at == shed.global_position and sq.orders == 0, "squad given to a Manual FOB helps build")
+	sq.cmd = 1
+	sq.cmd_at = shed.global_position
+	shed.built = true
+	c.think(9.0, [sq], Vector3.FORWARD)
+	buyer.fill(c, 9.0, 0)
+	check(sq.orders == 0 and c.queue.is_empty() and c.has_squad(sq), "after that, a Manual FOB gives no orders and buys nothing")
+	var main_base := FakeFob.new()
+	_api.get_se().add_child(main_base)
+	var m = _api.load_script(dir.path_join("commander.gd")).new()
+	m.link = link
+	m.fob = main_base
+	buyer.fill(m, 12.0, 0)
+	check(m.queue.is_empty(), "main base does not build one on its own")
+
+
 # The real game's scripts must still offer what game_link.gd calls.
 func _contract_tests() -> void:
 	var wanted := {
 		"res://scripts/logistics/facility.gd": {"placement_error": 4},
-		"res://scripts/logistics/supply_net.gd": {"train": 6, "build_facility": 3, "men_for": 2, "men": 1, "has_men": 2, "spend_men": 2, "has_force_room": 2, "ground_y": 1, "mine_now": 1},
-		"res://scripts/ui/command.gd": {"budget": 0, "charge": 1, "price_of": 1, "tool_available": 1, "_cap_weight": 1, "my_squads": 0, "held_squads": 0},
+		"res://scripts/logistics/supply_net.gd": {"train": 6, "build_facility": 3, "men_for": 2, "men": 1, "has_men": 2, "spend_men": 2, "has_force_room": 2, "ground_y": 1, "mine_now": 1, "outpost_error": 2, "build_outpost": 5, "force_cap": 1, "force_used": 1},
+		"res://scripts/logistics/army_cap.gd": {"weight_of_tool": 1},
+		"res://scripts/world/trench.gd": {"plan_stroke": 5, "plan_line": 4, "next_work": 3, "cell_of": 1, "can_place_job": 2, "plan_job": 3},
+		"res://scripts/vehicles/digger_work.gd": {"auto_of": 1, "set_auto": 2, "order_work": 1},
+		"res://scripts/world/field_lines.gd": {"lay_stroke": 6},
+		"res://scripts/logistics/outpost_link.gd": {"why_not": 4, "base": 0},
+		"res://scripts/logistics/outpost_runners.gd": {"garrison_of": 0, "count": 0, "can_buy": 0, "buy": 0},
+		"res://scripts/logistics/outpost_garrison.gd": {"tool_of": 1, "price": 1, "count": 1, "can_buy": 1, "buy": 1},
+		"res://scripts/ui/command.gd": {"budget": 0, "charge": 1, "price_of": 1, "tool_available": 1, "_cap_weight": 1, "my_squads": 0, "held_squads": 0, "set_digger_auto": 2},
 		"res://scripts/ai/squad.gd": {"order_move": 2, "order_work": 1, "alive": 0, "centre": 0, "in_contact": 0, "_now": 0},
 	}
 	for path in wanted:
@@ -443,11 +1038,18 @@ func _contract_tests() -> void:
 			var given: int = wanted[path][name]
 			var fits: bool = m != null and given <= m["args"].size() and given >= m["args"].size() - m["default_args"].size()
 			check(fits, "real %s.%s accepts %d arguments" % [path.get_file(), name, given])
-			if name == "placement_error":
-				check(m != null and (int(m["flags"]) & METHOD_FLAG_STATIC) != 0, "real placement_error is static")
+			if name in ["placement_error", "why_not", "weight_of_tool", "tool_of", "lay_stroke", "auto_of", "set_auto"]:
+				check(m != null and (int(m["flags"]) & METHOD_FLAG_STATIC) != 0, "real %s is static" % name)
 			if m != null and name in ["placement_error", "train", "build_facility", "budget", "price_of", "tool_available", "has_men"]:
 				_api.log_info("INFO %s returns %s" % [name, type_string(int(m["return"]["type"]))])
 	var codes: Dictionary = load("res://scripts/ui/command.gd").get_script_constant_map()
+	var roles: Dictionary = load("res://scripts/logistics/outpost_garrison.gd").get_script_constant_map()["Role"]
+	check(roles == {"GUNNER": 0, "OBSERVER": 1, "MORTAR": 2, "PILOT": 3}, "real outpost role codes")
+	check(codes["Tool"].get("OUTPOST", -1) >= 0, "real code for OUTPOST")
+	for tool in ["TRENCH", "HMG", "WIRE", "TANKTRAP", "MINE"]:
+		check(codes["Tool"].get(tool, -1) >= 0, "real code for %s" % tool)
+	for tool in ["HMG", "WIRE", "TANKTRAP", "MINE"]:
+		check(codes["TOOL_JOB"].has(codes["Tool"][tool]), "real job for %s" % tool)
 	for tool in ["BARRACKS", "SQ_MG", "SQ_RIFLES", "SQ_AT"]:
 		var t = codes["Tool"].get(tool, -1)
 		check(t >= 0 and (codes["TOOL_FACILITY"][t] == 0 or codes["_TOOL_TRAINER"][t] == 0), "real code for %s" % tool)

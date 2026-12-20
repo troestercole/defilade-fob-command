@@ -1,7 +1,7 @@
 {
   "id": "fob_command",
   "name": "FOB Command",
-  "version": "0.3.2",
+  "version": "0.7.0",
   "author": "",
   "description": "Give each FOB its own AI commander. This version: Defend, including nearby flags, with purchase queues. Press F6 in a match. Single-player only.",
   "priority": 100,
