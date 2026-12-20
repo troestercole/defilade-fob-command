@@ -1,0 +1,10 @@
+{
+  "id": "fob_command_probe",
+  "name": "FOB Command Probe",
+  "version": "0.1.0",
+  "author": "",
+  "description": "Read-only. Press F7 in a match to record the AI, FOB and order interfaces to a report file.",
+  "priority": 100,
+  "depends": [],
+  "entry": "main.gd"
+}

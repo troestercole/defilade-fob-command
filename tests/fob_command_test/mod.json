@@ -1,0 +1,1 @@
+{"id": "fob_command_test", "name": "FOB Command Test", "version": "0.0.1", "priority": 200, "depends": ["fob_command"], "entry": "main.gd"}
