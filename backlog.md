@@ -4,9 +4,8 @@ In rough order. When something is finished, remove it here and add it to [progre
 
 ## Next
 
-- [ ] **Find out why the FOB stopped after one squad** in the first match. Since v0.3.1 the log gives the reason.
-- [ ] **Finish checking purchases in a match:** several squads in a row, two FOBs with different
-      priorities, and the 300 floor holding.
+- [ ] **Check in a match:** every bought squad joins its FOB (v0.3.2), and FOBs with different
+      priorities share supply as intended.
 - [ ] **Search & Secure:** hunt enemy units within a set distance of the FOB, then return.
 
 ## MVP
@@ -23,6 +22,7 @@ In rough order. When something is finished, remove it here and add it to [progre
 ## Known limits
 
 - [ ] If you buy a squad at a barracks while its FOB is training one, the FOB may take yours.
+- [ ] A three-man vehicle crew bailing out beside a barracks could still pass for an AT team in training there.
 - [ ] A FOB needs at least one squad before it can build anything.
 - [ ] A game update can break the mod. Run the tests after each one.
 

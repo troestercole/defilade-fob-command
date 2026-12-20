@@ -138,7 +138,7 @@ func _purchase(c, item: Dictionary, now: float) -> String:
 		return "no barracks"
 	var problem: String = link.train_squad(item["tool"], shed)
 	if problem.is_empty():
-		c.orders.append({"shed": shed, "since": now})
+		c.orders.append({"shed": shed, "since": now, "men": link.squad_size(item["tool"])})
 	return problem
 
 

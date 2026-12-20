@@ -3,7 +3,7 @@
 FOB Command is a mod for Defilade where each FOB runs itself in a mode you choose.
 The full plan is in [MVP_DESIGN.md](MVP_DESIGN.md); what is left is in [backlog.md](backlog.md).
 
-**Now:** v0.3.1 is installed, on game v0.1.256 with the DefiladeSE 1.1.3 loader. Single-player only.
+**Now:** v0.3.2 is installed, on game v0.1.256 with the DefiladeSE 1.1.3 loader. Single-player only.
 
 | MVP step | State |
 | --- | --- |
@@ -11,10 +11,23 @@ The full plan is in [MVP_DESIGN.md](MVP_DESIGN.md); what is left is in [backlog.
 | 1. Panel (F6) | Done: modes, priority, queues |
 | 2. Defend | Works in a match; digging in not built |
 | 3. Search & Secure | Not started |
-| 4. Purchase queues | First purchases worked in a match; more to confirm |
+| 4. Purchase queues | Work in a match with two FOBs; unequal priorities not tried |
 | 5. Search & Destroy, Eliminate, outposts | Not started |
 
 ## Log
+
+### 2026-12-20: v0.3.2, bailed-out crews
+
+- Fixed: FOB 2 took the lone crewman of a knocked-out digger for the MG team it had ordered, so the
+  real team stayed outside its command. A new squad must now be about the size ordered, and within 30 m of the barracks.
+- 89 tests pass. Not yet seen in a match.
+
+### 2026-12-20: second match with purchase queues (v0.3.1)
+
+- Two FOBs bought 1 barracks, 2 MG teams and 1 rifle squad. Each was charged once, and supply never
+  went below 300 because of a FOB (lowest after a purchase: 302).
+- FOBs stopped buying only while saving up above the floor. The player's own purchases took supply down
+  to 15 at one point. So the early stop in the first match was most likely the floor too.
 
 ### 2026-12-20: v0.3.1, reasons for not buying
 

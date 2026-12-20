@@ -30,7 +30,7 @@ var posts: Array = []  # also work: digging the FOB's unfinished building
 
 # Purchasing (see purchasing.gd)
 var queue: Array = []     # {tool, note, blocked_since, site_try}
-var orders: Array = []    # paid squads still in training: {shed, since}
+var orders: Array = []    # paid squads still in training: {shed, since, men}
 var avoid := {}           # tool -> time until which not to queue it
 var priority := 2         # 1 low, 2 normal, 3 high
 var paused := false

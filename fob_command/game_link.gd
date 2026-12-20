@@ -141,6 +141,12 @@ func unfinished_shed(fob):
 	return null
 
 
+# Men in a full squad of this kind.
+func squad_size(tool: String) -> int:
+	var t := _tool(tool)
+	return int(_part("supply").men_for(_code("_TOOL_TRAINER")[t], _code("TOOL_UNIT")[t]))
+
+
 # Orders a squad at this exact building. Returns "" or what is in the way.
 func train_squad(tool: String, shed) -> String:
 	var command = _part("command")

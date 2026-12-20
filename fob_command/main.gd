@@ -5,6 +5,7 @@ extends Node
 const THINK_EVERY := 3.0
 const LATER := ["Search & Secure", "Search & Destroy", "Eliminate"]
 const PRIORITY_NAMES := {1: "Low", 2: "Normal", 3: "High"}
+const DOOR_REACH := 30.0  # new squads are noticed this close to their barracks
 const TAG_NAME := "FobCommandTag"
 
 var _api = null
@@ -157,6 +158,7 @@ func _sync_fobs() -> void:
 
 
 # A new squad at a barracks where a FOB has one in training belongs to that FOB.
+# It must be about the size ordered: crews bailing out of vehicles also appear as squads.
 func _hand_over_new_squads(squads: Array) -> void:
 	for sq in squads:
 		var squad_id: int = sq.get_instance_id()
@@ -169,7 +171,7 @@ func _hand_over_new_squads(squads: Array) -> void:
 			var c = _commanders[id]
 			var order = null
 			for o in c.orders:
-				if is_instance_valid(o["shed"]) and _link.flat_distance(_link.position_of(sq), o["shed"].global_position) < 60.0:
+				if _fits_order(sq, o):
 					order = o
 					break
 			if order != null:
@@ -177,6 +179,15 @@ func _hand_over_new_squads(squads: Array) -> void:
 				c.add_squad(sq)
 				_api.log_info("%s received a new squad" % c.title)
 				break
+
+
+func _fits_order(sq, order: Dictionary) -> bool:
+	var men: int = _link.strength(sq)
+	return (
+		is_instance_valid(order["shed"])
+		and men <= order["men"] and men * 2 > order["men"]
+		and _link.flat_distance(_link.position_of(sq), order["shed"].global_position) < DOOR_REACH
+	)
 
 
 # Each flag goes to the nearest defending FOB in range. Enemy flags are left alone,

@@ -284,6 +284,14 @@ func _run() -> void:
 	check(mod._row_parts[id]["queue_note"].text.ends_with("Not buying: buying paused"), "panel shows the reason")
 	check(c2.why == "buying paused" and c2.why_at == mod._clock, "main loop logs the reason")
 	c2.paused = false
+	var crew := FakeSquad.new()
+	crew.members = [1]
+	var stranger := FakeSquad.new()
+	stranger.here = Vector3(52, 0, 0)
+	var bigger := FakeSquad.new()
+	bigger.members = [1, 2, 3, 4, 5, 6, 7, 8, 9]
+	mod._hand_over_new_squads([crew, stranger, bigger])
+	check(c2.orders.size() == 1 and c2.posts.size() == 1, "bailed-out crew, distant squad and wrong size are not taken")
 	var fresh := FakeSquad.new()
 	game.command.squads = [s, fresh]
 	mod._hand_over_new_squads(game.command.squads)
