@@ -7,6 +7,7 @@ const SAVE_FOR := 60.0      # wait this long for an item we cannot afford yet
 const GIVE_UP_AFTER := 60.0 # drop an item blocked this long by anything else
 const AVOID_FOR := 120.0    # then leave that kind of item alone for a while
 const ORDER_EXPIRES := 240.0
+const REPEAT_WHY := 60.0    # log a lasting hold-up again, to show supply over time
 const DEFEND_SQUADS := ["SQ_MG", "SQ_RIFLES", "SQ_AT"]
 
 var link = null
@@ -16,10 +17,12 @@ var squads_wanted := 4
 var _turn := 0
 var _saving_for = null
 var _saving_since := 0.0
+var _held_by := ""  # the FOB the others are waiting for in this pass
 
 
 # Wanted: a barracks, then enough squads for the ring plus one for each flag.
 func fill(c, now: float, flag_count: int) -> void:
+	c.squads_target = squads_wanted + flag_count
 	c.orders = c.orders.filter(func(o): return is_instance_valid(o["shed"]) and now - o["since"] < ORDER_EXPIRES)
 	if c.paused or c.mode == "manual":
 		return
@@ -32,7 +35,7 @@ func fill(c, now: float, flag_count: int) -> void:
 		return
 	var coming: int = c.posts.size() + c.orders.size() + c.queue.size()
 	var tries := 0
-	while coming < squads_wanted + flag_count and c.queue.size() < QUEUE_MAX and tries < DEFEND_SQUADS.size():
+	while coming < c.squads_target and c.queue.size() < QUEUE_MAX and tries < DEFEND_SQUADS.size():
 		var pick: String = DEFEND_SQUADS[c.next_squad % DEFEND_SQUADS.size()]
 		c.next_squad += 1
 		if _avoided(c, pick, now):
@@ -44,6 +47,7 @@ func fill(c, now: float, flag_count: int) -> void:
 
 # FOBs take turns: high priority gets three a round, normal two, low one.
 func buy(commanders: Array, now: float) -> Array:
+	_held_by = ""
 	var turns := []
 	for pass_number in 3:
 		for c in commanders:
@@ -62,6 +66,7 @@ func buy(commanders: Array, now: float) -> Array:
 				_saving_for = item
 				_saving_since = now
 			item["note"] = "saving up"
+			_held_by = c.title
 			if now - _saving_since >= SAVE_FOR:
 				_saving_for = null
 				_turn += 1
@@ -81,6 +86,47 @@ func buy(commanders: Array, now: float) -> Array:
 			c.avoid[item["tool"]] = now + AVOID_FOR
 			events.append("%s gave up on %s: %s" % [c.title, link.tool_name(item["tool"]), problem])
 	return events
+
+
+# Why this FOB is not buying, or "" if nothing holds it up.
+# Text after a colon is detail that may change without the reason changing.
+func reason(c, now: float) -> String:
+	if c.mode == "manual":
+		return "Manual mode"
+	if c.paused:
+		return "buying paused"
+	if not c.queue.is_empty():
+		var item: Dictionary = c.queue[0]
+		var name: String = link.tool_name(item["tool"])
+		if item["note"] == "saving up":
+			return "saving up for %s: costs %.0f, keeping %.0f" % [name, link.price(item["tool"]), supply_floor]
+		if item["note"] != "":
+			return "%s blocked, %s" % [name, item["note"]]
+		if _held_by != "" and _held_by != c.title:
+			return "waiting while %s saves up" % _held_by
+		return ""
+	var shed = link.shed_of(c.fob, "BARRACKS")
+	if shed == null:
+		if c.posts.is_empty():
+			return "needs a squad to build a barracks"
+		return "could not place a barracks, will retry" if _avoided(c, "BARRACKS", now) else ""
+	if not shed.get("built"):
+		return "waiting for its barracks to be built"
+	if c.posts.size() + c.orders.size() >= c.squads_target:
+		return "has enough squads: %d here, %d in training, wants %d" % [c.posts.size(), c.orders.size(), c.squads_target]
+	return "cancelled or blocked squads, will retry"
+
+
+# The reason as a log line when it is new or has lasted another minute, otherwise "".
+func explain(c, now: float) -> String:
+	var full := reason(c, now)
+	var short := full.get_slice(":", 0)
+	var lasting: bool = not c.queue.is_empty() and now - c.why_at >= REPEAT_WHY
+	if short == c.why and not lasting:
+		return ""
+	c.why = short
+	c.why_at = now
+	return "" if short.is_empty() else "%s is not buying: %s (supply %.0f)" % [c.title, full, link.supply_left()]
 
 
 # Returns "" when bought, otherwise what is in the way.

@@ -3,7 +3,7 @@
 FOB Command is a mod for Defilade where each FOB runs itself in a mode you choose.
 The full plan is in [MVP_DESIGN.md](MVP_DESIGN.md); what is left is in [backlog.md](backlog.md).
 
-**Now:** v0.3.0 is installed, on game v0.1.256 with the DefiladeSE 1.1.3 loader. Single-player only.
+**Now:** v0.3.1 is installed, on game v0.1.256 with the DefiladeSE 1.1.3 loader. Single-player only.
 
 | MVP step | State |
 | --- | --- |
@@ -15,6 +15,13 @@ The full plan is in [MVP_DESIGN.md](MVP_DESIGN.md); what is left is in [backlog.
 | 5. Search & Destroy, Eliminate, outposts | Not started |
 
 ## Log
+
+### 2026-12-20: v0.3.1, reasons for not buying
+
+- The log says why a FOB is not buying, such as saving up (with price, floor and supply), no men, or enough squads.
+  It writes a line when the reason changes, and every minute while a queued item is held up.
+- The panel shows the same reason.
+- 88 tests pass. Not yet seen in a match.
 
 ### 2026-12-20: first match with purchase queues
 

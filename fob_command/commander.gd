@@ -35,6 +35,9 @@ var avoid := {}           # tool -> time until which not to queue it
 var priority := 2         # 1 low, 2 normal, 3 high
 var paused := false
 var next_squad := 0
+var squads_target := 0    # squads this FOB wants, counting its flags
+var why := ""             # last logged reason for not buying, without its details
+var why_at := 0.0
 
 var _bearing := Vector3.ZERO
 var _turned_at := -1000.0

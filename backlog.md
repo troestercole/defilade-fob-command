@@ -4,7 +4,7 @@ In rough order. When something is finished, remove it here and add it to [progre
 
 ## Next
 
-- [ ] **Log why a FOB is not buying.** In the first match it stopped after one squad and the log does not say why.
+- [ ] **Find out why the FOB stopped after one squad** in the first match. Since v0.3.1 the log gives the reason.
 - [ ] **Finish checking purchases in a match:** several squads in a row, two FOBs with different
       priorities, and the 300 floor holding.
 - [ ] **Search & Secure:** hunt enemy units within a set distance of the FOB, then return.

@@ -279,6 +279,11 @@ func _run() -> void:
 	mod._process(3.1)
 	check(c2.orders.size() == 1 and not c2.queue.is_empty(), "defending FOB fills its queue and buys")
 	check(mod._row_parts[id]["queue_box"].get_child_count() == c2.queue.size(), "panel shows the queue")
+	c2.paused = true
+	mod._process(3.1)
+	check(mod._row_parts[id]["queue_note"].text.ends_with("Not buying: buying paused"), "panel shows the reason")
+	check(c2.why == "buying paused" and c2.why_at == mod._clock, "main loop logs the reason")
+	c2.paused = false
 	var fresh := FakeSquad.new()
 	game.command.squads = [s, fresh]
 	mod._hand_over_new_squads(game.command.squads)
@@ -321,6 +326,7 @@ func _purchase_tests(dir: String) -> void:
 	var a = make.call("A", 2)
 	buyer.fill(a, 0.0, 0)
 	check(a.queue.is_empty(), "no squad, no building")
+	check(buyer.explain(a, 0.0).contains("needs a squad"), "explains a FOB without squads")
 	var digger := FakeSquad.new()
 	a.add_squad(digger)
 	buyer.fill(a, 0.0, 0)
@@ -337,6 +343,7 @@ func _purchase_tests(dir: String) -> void:
 	check(digger.worked_at == shed.global_position and digger.orders == 0, "squad sent to build")
 	buyer.fill(a, 7.0, 0)
 	check(a.queue.is_empty(), "squads wait for the barracks")
+	check(buyer.reason(a, 7.0) == "waiting for its barracks to be built", "explains an unfinished barracks")
 	shed.built = true
 	a.think(9.0, [digger], Vector3.FORWARD)
 	check(digger.orders == 1, "digger returns to its post")
@@ -350,9 +357,19 @@ func _purchase_tests(dir: String) -> void:
 	game.command.money = 349.0
 	buyer.buy([a], 18.0)
 	check(game.command.money == 349.0 and a.queue[0]["note"] == "saving up", "never goes below 300")
+	var why: String = buyer.explain(a, 18.0)
+	check(why == "A is not buying: saving up for AT TEAM: costs 50, keeping 300 (supply 349)", "explains saving up, with the numbers")
+	game.command.money = 340.0
+	check(buyer.explain(a, 21.0) == "", "same reason is not logged again at once")
+	check(buyer.explain(a, 78.0).contains("(supply 340)"), "lasting reason is logged again after a minute")
 	game.command.money = 350.0
 	buyer.buy([a], 21.0)
 	check(game.command.money == 300.0, "may spend down to exactly 300")
+	a.queue.clear()
+	a.squads_target = 4
+	check(buyer.reason(a, 22.0) == "has enough squads: 1 here, 3 in training, wants 4", "explains a full FOB")
+	a.squads_target = 5
+	check(buyer.reason(a, 22.0).contains("will retry"), "explains squads set aside")
 
 	# Saving blocks cheaper FOBs for a minute, then the turn passes.
 	game.supply.facilities.clear()
@@ -369,6 +386,7 @@ func _purchase_tests(dir: String) -> void:
 	buyer.buy([rich, poor], 100.0)
 	buyer.buy([rich, poor], 130.0)
 	check(poor.queue.size() == 1, "saving up holds back cheaper buys")
+	check(buyer.reason(poor, 130.0) == "waiting while R saves up", "explains waiting for another FOB")
 	buyer.buy([rich, poor], 160.0)
 	buyer.buy([rich, poor], 163.0)
 	check(poor.queue.is_empty(), "turn passes after a minute")
@@ -394,6 +412,7 @@ func _purchase_tests(dir: String) -> void:
 	l.paused = true
 	buyer.buy([h, l], 300.0)
 	check(h.queue[0]["note"] == "not enough men", "shows why an item is blocked")
+	check(buyer.reason(h, 300.0) == "AT TEAM blocked, not enough men" and buyer.reason(l, 300.0) == "buying paused", "explains blocked and paused")
 	buyer.buy([h, l], 361.0)
 	check(h.queue.size() < 2 and l.queue.size() == 4, "blocked item dropped, paused FOB untouched")
 

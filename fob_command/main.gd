@@ -82,6 +82,10 @@ func _process(delta: float) -> void:
 		_buyer.fill(c, _clock, flags.get(id, {}).size())
 	for event in _buyer.buy(_commanders.values(), _clock):
 		_api.log_info(event)
+	for id in _commanders:
+		var why: String = _buyer.explain(_commanders[id], _clock)
+		if not why.is_empty():
+			_api.log_info(why)
 	_refresh()
 
 
@@ -366,16 +370,9 @@ func _refresh() -> void:
 
 
 func _queue_words(c) -> String:
-	if c.mode == "manual":
-		return "Not buying: Manual"
-	if c.paused:
-		return "Buying paused"
-	if c.posts.is_empty() and c.orders.is_empty() and c.queue.is_empty():
-		return "Add a squad so this FOB can start building"
 	var words := "%d in training" % c.orders.size()
-	if not c.queue.is_empty() and c.queue[0]["note"] != "":
-		words += ", next item: " + c.queue[0]["note"]
-	return words
+	var why: String = _buyer.reason(c, _clock)
+	return words if why.is_empty() else "%s. Not buying: %s" % [words, why]
 
 
 # One button per waiting item; clicking cancels it. Rebuilt only when the queue changes.
